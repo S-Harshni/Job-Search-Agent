@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jobfit · resume-to-job matching agent</title>
+  <meta name="description" content="Upload a resume, get public job postings ranked by an explainable match score.">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8"/><path d="M10 17.5l4 4 8-11"/></svg>
+      <span>Jobfit</span>
+    </div>
+    <div class="status" id="status" aria-live="polite">
+      <span class="chip" id="llm-chip">LLM: checking…</span>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="intro">
+      <p class="eyebrow">Resume-to-job matching agent</p>
+      <h1>Find the postings your resume actually fits, and see why.</h1>
+      <p class="lede">Upload a CV or paste your profile. Jobfit pulls live postings from public job boards, scores each one on skill overlap, text similarity and title fit, and explains every number. Salaries are shown only when the job board lists one.</p>
+    </section>
+
+    <div class="grid-top">
+      <form class="card input-card" id="form" novalidate>
+        <div class="card-head">
+          <h2>1 · Your profile</h2>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Resume input method">
+          <button type="button" role="tab" id="tab-upload" aria-selected="true" aria-controls="panel-upload">Upload file</button>
+          <button type="button" role="tab" id="tab-paste" aria-selected="false" aria-controls="panel-paste" tabindex="-1">Paste text</button>
+        </div>
+        <div role="tabpanel" id="panel-upload" aria-labelledby="tab-upload">
+          <label class="drop" id="drop" for="file">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+            <span class="drop-title" id="drop-title">Drop a resume here or browse</span>
+            <span class="drop-hint">PDF, DOCX or TXT · up to 5 MB · processed in memory, not stored</span>
+          </label>
+          <input type="file" id="file" name="resume" accept=".pdf,.docx,.txt,.md" class="sr-only">
+        </div>
+        <div role="tabpanel" id="panel-paste" aria-labelledby="tab-paste" hidden>
+          <label class="field-label" for="text">Profile text</label>
+          <textarea id="text" name="text" rows="9" placeholder="Paste your resume, LinkedIn About and Experience sections, or a list of skills…"></textarea>
+        </div>
+
+        <fieldset class="sources">
+          <legend class="field-label">Job sources</legend>
+          <label class="check"><input type="checkbox" name="src" value="remotive" checked> <span>Remotive <small>remote jobs · public API</small></span></label>
+          <label class="check"><input type="checkbox" name="src" value="arbeitnow" checked> <span>Arbeitnow <small>EU and remote · public API</small></span></label>
+          <label class="check" id="yc-row"><input type="checkbox" name="src" value="yc"> <span>YC jobs <small id="yc-note">via Bright Data MCP · needs a key</small></span></label>
+        </fieldset>
+
+        <div class="row">
+          <div class="field">
+            <label class="field-label" for="keywords">Keywords <small>optional filter</small></label>
+            <input id="keywords" name="keywords" type="text" maxlength="80" placeholder="e.g. python backend" autocomplete="off">
+          </div>
+          <label class="switch"><input type="checkbox" id="remote" name="remote_only"> <span>Remote only</span></label>
+        </div>
+
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+
+        <div class="actions">
+          <button class="btn primary" type="submit" id="run">Find matches</button>
+          <button class="btn ghost" type="button" id="demo">Try the demo</button>
+        </div>
+        <p class="fine">The demo uses a fictional resume and a bundled snapshot of fictional postings. No network calls to job boards.</p>
+      </form>
+
+      <section class="card progress-card" aria-labelledby="progress-h">
+        <div class="card-head">
+          <h2 id="progress-h">2 · Live pipeline</h2>
+          <span class="timer mono" id="timer" aria-hidden="true"></span>
+        </div>
+        <ol class="steps" id="steps">
+          <li data-stage="skills"><span class="dot"></span><div><strong>Extract skills</strong><p>Taxonomy match, plus an LLM pass if one is configured</p></div></li>
+          <li data-stage="sources"><span class="dot"></span><div><strong>Fetch postings</strong><p>Sources run in parallel</p></div></li>
+          <li data-stage="score"><span class="dot"></span><div><strong>Score and rank</strong><p>Skill coverage · TF-IDF similarity · title fit</p></div></li>
+          <li data-stage="summary"><span class="dot"></span><div><strong>Summarise</strong><p>LLM narrative, or a deterministic one</p></div></li>
+        </ol>
+        <div class="log" id="log" role="log" aria-live="polite" aria-label="Pipeline events"><p class="muted">Events stream here as the server works (server-sent events).</p></div>
+      </section>
+    </div>
+
+    <div id="demo-banner" class="banner" hidden>
+      <strong>Demo mode.</strong> Fictional resume and fictional postings (example.com links). Scores are computed by the same code as live mode.
+    </div>
+
+    <section id="results" class="results" hidden aria-labelledby="results-h">
+      <h2 id="results-h" class="sr-only">Results</h2>
+      <div class="bento">
+        <article class="card profile-card">
+          <div class="card-head"><h3>Profile</h3><span class="pill" id="domain"></span></div>
+          <p class="muted small" id="profile-meta"></p>
+          <ul class="chips" id="skills"></ul>
+          <div id="llm-skills-wrap" hidden>
+            <p class="muted small">Added by the LLM (each one appears in your text):</p>
+            <ul class="chips alt" id="llm-skills"></ul>
+          </div>
+        </article>
+        <article class="card summary-card">
+          <div class="card-head"><h3>Summary</h3><span class="pill subtle" id="summary-mode"></span></div>
+          <div class="summary" id="summary"></div>
+        </article>
+        <article class="card stats-card">
+          <div class="stat"><span class="mono big" id="stat-count">0</span><span class="muted small">postings ranked</span></div>
+          <div class="stat"><span class="mono big" id="stat-best">0</span><span class="muted small">best score</span></div>
+          <div class="stat"><span class="mono big" id="stat-time">0s</span><span class="muted small">total time</span></div>
+        </article>
+      </div>
+
+      <div class="matches-head">
+        <h3>Ranked matches</h3>
+        <p class="muted small">Score = 50% skill coverage + 35% text similarity + 15% title fit. Open a card to see the breakdown.</p>
+      </div>
+      <ol class="matches" id="matches"></ol>
+      <div class="empty card" id="empty" hidden>
+        <h3>No postings matched</h3>
+        <p class="muted">Try removing the keyword filter, turning off "Remote only", or adding another source.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Listings are linked to and credited to their source: <a href="https://remotive.com" rel="noopener">Remotive</a>, <a href="https://www.arbeitnow.com" rel="noopener">Arbeitnow</a>, and <a href="https://www.ycombinator.com/jobs" rel="noopener">Y Combinator</a> via <a href="https://brightdata.com" rel="noopener">Bright Data</a>.</p>
+    <p>Started from the Job Finder Agent in <a href="https://github.com/Arindam200/awesome-ai-apps" rel="noopener">Arindam200/awesome-ai-apps</a> (MIT). <a href="/api/docs">API docs</a></p>
+  </footer>
+
+  <template id="match-tpl">
+    <li class="match card">
+      <details>
+        <summary>
+          <div class="ring" role="img"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5"/><circle class="arc" cx="18" cy="18" r="15.5"/></svg><span class="mono score"></span></div>
+          <div class="m-main">
+            <p class="m-title"></p>
+            <p class="m-meta"></p>
+            <ul class="chips tiny m-matched"></ul>
+          </div>
+          <div class="m-side">
+            <span class="src"></span>
+            <span class="salary" hidden></span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </div>
+        </summary>
+        <div class="m-body">
+          <div class="bars"></div>
+          <ul class="why"></ul>
+          <div class="m-missing-wrap" hidden><p class="muted small">Skills the posting mentions that we did not find in your resume:</p><ul class="chips tiny warn m-missing"></ul></div>
+          <a class="btn primary small apply" target="_blank" rel="noopener noreferrer">View posting</a>
+        </div>
+      </details>
+    </li>
+  </template>
+</body>
+</html>
