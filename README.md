@@ -1,156 +1,126 @@
-# Job Search Agent with Bright Data and Nebius Token Factory
+# Jobfit: resume-to-job matching agent
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-UI-ff4b4b?logo=streamlit&logoColor=white)
-![OpenAI Agents SDK](https://img.shields.io/badge/OpenAI_Agents_SDK-multi--agent-412991)
-![MCP](https://img.shields.io/badge/Bright_Data-MCP-3d7eff)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-SSE-009688?logo=fastapi&logoColor=white)
+![CI](https://github.com/S-Harshni/Job-Search-Agent/actions/workflows/ci.yml/badge.svg)
 
-👤 **Portfolio:** [s-harshni.github.io/S-Harshni](https://s-harshni.github.io/S-Harshni/)
+Portfolio: [s-harshni.github.io/S-Harshni](https://s-harshni.github.io/S-Harshni/)
 
-![GIF](./assets/job-search.gif)
+Upload a resume (PDF, DOCX or text) or paste your profile. Jobfit fetches live postings from public job boards, scores every posting against your resume with an **explainable** formula, and streams each step of the work to the browser as it happens. It works with **no API keys at all**. An LLM and Bright Data are optional add-ons.
 
-A powerful AI-powered job search agent that analyzes LinkedIn profiles and finds relevant job opportunities using Bright Data for web scraping and Nebius Token Factory for intelligent analysis.
+![Jobfit results, desktop](docs/screenshots/desktop-results.png)
+
+| Home (desktop) | Tablet | Mobile |
+|---|---|---|
+| ![Home page at 1280 px](docs/screenshots/desktop-home.png) | ![Home page at 768 px](docs/screenshots/tablet-home.png) | ![Home page at 375 px](docs/screenshots/mobile-home.png) |
 
 ## Features
 
-- LinkedIn Profile Analysis
+- **Resume in, ranked jobs out.** PDF (pypdf), DOCX (python-docx), TXT/MD, or pasted text. Files are read in memory and never stored. 5 MB limit; scanned PDFs get a clear "paste the text instead" message.
+- **Key-free job sources.** [Remotive](https://remotive.com/api-documentation) (remote jobs) and [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) (EU and remote) public APIs. Each listing links back to its source and is credited, and responses are cached (Remotive for 6 h, Arbeitnow for 1 h) to stay within their usage terms.
+- **Optional YC jobs** through Bright Data's official MCP server (`npx @brightdata/mcp`, tool `scrape_as_markdown`) when `BRIGHT_DATA_API_KEY` is set. Only public YC job pages are fetched. LinkedIn scraping was removed.
+- **Explainable match score (0-100)**, computed in code:
+  `50% skill coverage + 35% TF-IDF text similarity + 15% title fit`. Every card shows the three components, matched skills, missing skills, and plain-language reasons.
+- **No invented numbers.** A salary appears only when the source API returns one (Remotive sometimes does; Arbeitnow has no salary field). The original "Match Score" and "Salary Range" that the LLM made up are gone.
+- **Provider-agnostic LLM (optional).** Any OpenAI-compatible endpoint (Nebius, Groq, OpenAI, Ollama…). It is used only to (a) suggest extra skills, which are kept only if the exact phrase appears in your resume, and (b) write a short narrative from the computed matches. Without a key, a deterministic summary is used, and the UI says which one you got.
+- **Real streaming progress.** `POST /api/match` returns `text/event-stream`. The pipeline is an async generator, and each event is sent as the work finishes (skills, each source as it returns, scoring, summary).
+- **Demo mode**, clearly labelled: a fictional resume plus a bundled snapshot of fictional postings (example.com links). It makes no network calls to job boards.
+- Custom dark UI (FastAPI + hand-written HTML/CSS/JS, no build step): keyboard-accessible tabs and file drop, visible focus, `prefers-reduced-motion` respected, responsive at 375, 768 and 1280 px.
+- Hardening: security headers and a strict CSP, a per-IP rate limit on `/api/match`, http(s)-only links (scraped `javascript:` URLs are dropped), and no tracebacks sent to the client.
 
-  - Professional experience and career progression
-  - Education and certifications
-  - Core skills and expertise
-  - Industry reputation
+## Architecture
 
-- Intelligent Job Matching
-
-  - Domain classification (Software Engineering, Design, Product Management, etc.)
-  - Y Combinator job board integration
-  - Personalized job recommendations
-  - Direct application links
-
-- Modern Web Interface
-  - Real-time analysis
-  - Interactive results display
-  - Progress tracking
-  - Error handling
-
-## Screenshot
-
-![App](docs/screenshots/app.png)
-
-## How it Works
-
-![Gif](./assets/job-search-agent.gif)
-
-## Prerequisites
-
-Before running this project, make sure you have:
-
-- Python 3.10 or higher
-- Node.js 18+ (the Bright Data MCP server runs via `npx @brightdata/mcp`)
-- A [Bright Data](https://brightdata.com/) account and API credentials
-- [Nebius Token Factory](https://tokenfactory.nebius.com/) account and API key
-
-## Project Structure
-
-```
-job_finder_agent/
-├── app.py              # Streamlit web interface
-├── job_agents.py       # AI agent definitions and analysis logic
-├── mcp_server.py       # Bright Data MCP server management
-├── requirements.txt    # Python dependencies
-├── assets/            # Static assets (images, GIFs)
-└── .env              # Environment variables (create this)
+```mermaid
+flowchart LR
+  UI[Browser UI<br/>static/app.js] -- multipart POST --> API[FastAPI<br/>/api/match]
+  API -- SSE events --> UI
+  API --> R[resume.py<br/>PDF / DOCX / TXT]
+  R --> S[skills.py<br/>taxonomy regex]
+  S -. optional .-> L[llm.py<br/>OpenAI-compatible]
+  S --> P[pipeline.py<br/>async generator]
+  P --> RM[Remotive API]
+  P --> AN[Arbeitnow API]
+  P -. optional .-> YC[Bright Data MCP<br/>YC jobs]
+  P -. demo .-> SM[sample_jobs.json]
+  P --> SC[scoring.py<br/>skills + TF-IDF + title]
+  SC --> SUM[summary<br/>LLM or deterministic]
 ```
 
-## Installation
+| Module | Responsibility |
+|---|---|
+| `jobfit/resume.py` | File type detection, text extraction, friendly errors |
+| `jobfit/skills.py` | ~120-skill taxonomy with aliases, boundary-aware matching (`C++`, `C#`, `Node.js`), domain classification |
+| `jobfit/urls.py` | Deterministic YC role-URL mapping, `signup_job_id` to Work at a Startup rewriting, YC markdown parsing, URL safety. The original project used LLM agents for these. |
+| `jobfit/scoring.py` | Pure-Python TF-IDF, cosine similarity, skill coverage, explanations |
+| `jobfit/sources/*` | Remotive, Arbeitnow, YC via Bright Data MCP, sample snapshot |
+| `jobfit/llm.py` | `/chat/completions` client (httpx), grounded skill extraction, summary and its fallback |
+| `jobfit/pipeline.py` | Orchestration as a stream of progress events; one failing source doesn't stop the run |
+| `jobfit/server.py` | FastAPI app, SSE endpoint, status, static UI |
 
-1. Clone the repository:
+### How the score works
+
+- **Skill coverage**: the taxonomy skills found in the posting (soft skills excluded) that also appear in your resume, divided by the number the posting mentions. Postings that mention fewer than 4 skills count as 4, so one shared skill can't max out the component. If a posting names no recognisable skills, this weight moves to the other two components.
+- **Text similarity**: TF-IDF cosine between your resume and the posting, divided by a fixed calibration constant (0.35) and capped at 1. Because the constant is fixed, a posting's score doesn't depend on which other postings were fetched.
+- **Title fit**: the share of meaningful words in the job title that appear in your resume.
+
+These weights are a transparent heuristic, not a trained model. They have not been validated against hiring outcomes.
+
+## Setup
 
 ```bash
 git clone https://github.com/S-Harshni/Job-Search-Agent.git
 cd Job-Search-Agent
-```
-
-2. Create a virtual environment:
-
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows, use: venv\Scripts\activate
-```
-
-3. Install dependencies:
-
-```bash
-# Using pip
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# Or using uv (recommended)
-uv sync
+cp .env.example .env            # optional, everything works without it
+uvicorn jobfit.server:app --port 8000
+# open http://localhost:8000 and click "Try the demo", or upload a resume
 ```
 
-## Configuration
+API docs are served at `/api/docs`.
 
-Enter your keys in the app's sidebar. They're used for your session only. Alternatively, create a `.env` file (see `.env.example`) so you don't have to type them:
+### Environment variables
 
-```
-NEBIUS_API_KEY="Your Nebius API Key"
-BRIGHT_DATA_API_KEY="Your Bright Data API Key"
-BROWSER_AUTH=""   # optional: enables Bright Data's scraping-browser tools
-```
+| Variable | Default | Purpose |
+|---|---|---|
+| `LLM_BASE_URL` | empty | OpenAI-compatible base URL, e.g. `https://api.groq.com/openai/v1`, `https://api.tokenfactory.nebius.com/v1`, `http://localhost:11434/v1` |
+| `LLM_API_KEY` | empty | Key for that provider (not needed for a localhost Ollama) |
+| `LLM_MODEL` | empty | Model id, e.g. `llama-3.3-70b-versatile` |
+| `LLM_TIMEOUT` | `45` | Seconds per LLM call |
+| `BRIGHT_DATA_API_KEY` | empty | Enables the YC source (also needs Node/`npx` on the server) |
+| `BRIGHT_DATA_ZONE` | `mcp_unlocker` | Web Unlocker zone name (was hardcoded before) |
+| `PUBLIC_SOURCES` | `remotive,arbeitnow` | Key-free sources to enable |
 
-## Usage
-
-1. Start the application:
+## Tests
 
 ```bash
-streamlit run app.py
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
+pytest -q          # 46 tests; LLM, MCP and HTTP sources are all mocked
 ```
 
-2. Open your browser at http://localhost:8501
+The tests cover the skill matcher (including false positives such as "R&D" and "Go-to-market"), URL rewriting and the YC markdown parser, PDF/DOCX/TXT parsing and rejections, scoring behaviour, the Remotive and Arbeitnow parsers (with respx), the Bright Data source with a mocked MCP tool call, the LLM client (with httpx `MockTransport`: grounding, errors, prompt content), the pipeline event order and its fallbacks, and the API (SSE stream, validation, rate limit). CI runs lint, the tests on Python 3.11 and 3.12, and a server smoke test.
 
-3. Enter your Nebius API key and Bright Data token in the sidebar
+`scripts/screenshots.py` regenerates the screenshots with Playwright at three viewports and fails if the page logs console errors.
 
-4. Input a LinkedIn profile URL to analyze
+## Deployment
 
-5. Click "Analyze Profile" and wait for results
+`render.yaml` is ready for Render's free tier (`uvicorn jobfit.server:app`, health check `/api/health`). It has not been deployed from this repo, so there is no live URL yet. Render's Python runtime may not include Node, so the YC/Bright Data source may need a Docker deploy. The other features don't need it.
 
-## How It Works
+## Limitations and what is unverified
 
-1. **Profile Analysis**: The LinkedIn Profile Analyzer agent extracts key information from the provided LinkedIn profile.
-
-2. **Domain Classification**: The Job Suggestions agent identifies the primary professional domain and confidence score.
-
-3. **Job Matching**: The system searches Y Combinator's job board for relevant positions based on the identified domain.
-
-4. **URL Processing**: Job application URLs are processed to provide direct application links.
-
-5. **Summary Generation**: A comprehensive report is generated with profile analysis, skill assessment, and job recommendations.
-
-## Technical Details
-
-- Uses Streamlit for the web interface
-- Implements asynchronous processing with asyncio
-- Leverages Bright Data's MCP server for web scraping
-- Utilizes Nebius Token Factory's Llama-3.3-70B-Instruct model for analysis
-- Implements proper error handling and logging
-
-## Changes in this version
-
-- **Sidebar keys are used.** The Nebius key typed in the UI used to be ignored (the code read only `.env`). The Bright Data token can now be entered in the UI too.
-- **`BROWSER_AUTH` is optional.** The MCP server used to crash on start without it.
-- Each analysis starts its own MCP server with the visitor's credentials and closes it afterwards.
-- Removed `asyncio` from `requirements.txt` (a Python 2-era PyPI package that breaks on Python 3) and added the missing `nest-asyncio`.
+- **The LLM path has only been tested against mocked responses.** No real provider call was made during this rebuild. Output quality depends on the model you pick.
+- **The YC/Bright Data source is unverified end to end** (no key was available). The MCP call and parser are tested with mocked markdown; if YC's page markup differs, the parser may find fewer jobs. When it fails, the error appears in the progress feed and other sources still run.
+- Remotive's public feed is delayed 24 h and returns a limited set per category. Arbeitnow's first page is 300 postings, many of them German-language.
+- Skill extraction is taxonomy-based: skills outside the list are found only when an LLM is configured.
+- The rate limiter and caches live in memory, per process.
 
 ## Credits
 
-Based on the Job Finder Agent from [Arindam Majumder's awesome-ai-apps](https://github.com/Arindam200/awesome-ai-apps) (demo GIFs from that project).
+- Started from the **Job Finder Agent** in [Arindam200/awesome-ai-apps](https://github.com/Arindam200/awesome-ai-apps) by Arindam Majumder (MIT). The original's Streamlit UI, six-agent LLM chain, LinkedIn scraping and demo GIFs have been replaced. Its idea of domain-based YC role pages and `signup_job_id` link rewriting survives, now as deterministic code.
+- Job data: [Remotive](https://remotive.com) and [Arbeitnow](https://www.arbeitnow.com) public APIs, and [Y Combinator](https://www.ycombinator.com/jobs) via [Bright Data](https://brightdata.com). Listings link back to their source.
+- Fonts: Space Grotesk, Inter and JetBrains Mono (Google Fonts).
 
-## Contributing
+## License
 
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## Acknowledgments
-
-- [Bright Data](https://brightdata.com/) for web scraping capabilities
-- [Nebius Token Factory](https://tokenfactory.nebius.com/) for AI model access
-- [Streamlit](https://streamlit.io/) for the web interface framework
+MIT. See [LICENSE](LICENSE). The upstream copyright notice is kept.
