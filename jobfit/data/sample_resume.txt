@@ -1,0 +1,22 @@
+MAYA IYER (fictional sample resume for the Jobfit demo)
+Bengaluru, India · Open to remote
+
+SUMMARY
+Backend-leaning software engineer with 4 years of experience building Python services and data pipelines. Enjoys turning messy data into reliable APIs and mentoring junior engineers.
+
+SKILLS
+Python, FastAPI, Django, PostgreSQL, Redis, Docker, Kubernetes, AWS, GitHub Actions, REST APIs, Pandas, Airflow, SQL, Git, Linux, React (basic), TypeScript (basic)
+
+EXPERIENCE
+Software Engineer II, Ledgerline Payments (fictional) · 2023 to present
+- Designed FastAPI microservices that reconcile card settlements; PostgreSQL and Redis behind them.
+- Moved batch jobs from cron to Airflow, with data pipelines that load 20 GB a day into the warehouse.
+- Containerised services with Docker and deployed them on Kubernetes (AWS EKS); set up CI/CD with GitHub Actions.
+- Mentored two junior engineers and led the on-call rotation.
+
+Software Engineer, Brightcart (fictional) · 2021 to 2023
+- Built Django REST APIs for the order service and an internal admin in React with TypeScript.
+- Wrote Pandas scripts for weekly data analysis of returns.
+
+EDUCATION
+B.E. Computer Science, 2021

@@ -1,14 +1,22 @@
 [project]
-name = "job-finder-agent"
-version = "0.1.0"
-description = "LinkedIn job search with Bright Data"
+name = "jobfit-agent"
+version = "2.0.0"
+description = "Resume-to-job matching agent with explainable scores, public job APIs and an optional LLM"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = [
-    "streamlit",
-    "python-dotenv",
-    "openai",
-    "openai-agents",
-    "pydantic",
-    "nest-asyncio",
-]
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+extend-exclude = [".venv-conda", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]
